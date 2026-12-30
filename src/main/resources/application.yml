@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: order-fulfillment-engine
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/fulfillment}
+    username: ${SPRING_DATASOURCE_USERNAME:fulfillment}
+    password: ${SPRING_DATASOURCE_PASSWORD:fulfillment_dev_password}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:15}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 2s
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  admin:
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:dev-only-admin-pass}
+  webhook:
+    secret: ${WEBHOOK_SECRET:dev-only-webhook-secret-change-me}
+    max-skew-seconds: 300
+  order:
+    reservation-ttl-minutes: ${RESERVATION_TTL_MINUTES:15}
+    lock-timeout-ms: ${LOCK_TIMEOUT_MS:2000}

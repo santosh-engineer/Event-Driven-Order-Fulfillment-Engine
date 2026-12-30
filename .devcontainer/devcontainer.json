@@ -1,0 +1,12 @@
+{
+  "name": "Order Fulfillment Engine",
+  "image": "mcr.microsoft.com/devcontainers/java:25",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
+    }
+  },
+  "forwardPorts": [8080, 5432, 6379],
+  "postCreateCommand": "chmod +x mvnw && ./mvnw -B -DskipTests compile"
+}

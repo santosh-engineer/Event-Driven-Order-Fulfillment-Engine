@@ -35,7 +35,8 @@ class Phase2OrdersIT extends IntegrationTestBase {
     @Test
     void test1_tenThreadsBuyLastItemExactlyOneWinsRepeatedTwentyTimes() throws Exception {
         for (int round = 0; round < 20; round++) {
-            String sku = "SKU-RACE-" + round;
+            int currentRound = round;
+            String sku = "SKU-RACE-" + currentRound;
             jdbcClient.sql("""
                     INSERT INTO inventory (sku, name, unit_price_paise, on_hand, reserved)
                     VALUES (:sku, 'Last Item', 10000, 1, 0)
@@ -62,10 +63,10 @@ class Phase2OrdersIT extends IntegrationTestBase {
                             throw new RuntimeException(e);
                         }
                         var req = new CreateOrderRequest(
-                            "cust-" + round + "-" + idx,
+                            "cust-" + currentRound + "-" + idx,
                             List.of(new CreateOrderRequest.OrderLineRequest(sku, 1))
                         );
-                        var res = orderService.createOrder("idem-" + round + "-" + idx, req);
+                        var res = orderService.createOrder("idem-" + currentRound + "-" + idx, req);
                         if (res.outcome() == OrderService.Outcome.CREATED) {
                             wins.incrementAndGet();
                             assertEquals(OrderStatus.STOCK_RESERVED, res.order().status());

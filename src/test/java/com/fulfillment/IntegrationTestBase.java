@@ -25,7 +25,7 @@ public abstract class IntegrationTestBase {
 
     @Container
     @ServiceConnection(name = "redis")
-    static final GenericContainer<?> REDIS = new GenericContainer<>(
+    public static final GenericContainer<?> REDIS = new GenericContainer<>(
         DockerImageName.parse("redis:8-alpine")
     ).withExposedPorts(6379);
 }

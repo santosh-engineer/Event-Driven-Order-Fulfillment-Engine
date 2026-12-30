@@ -1,0 +1,38 @@
+# Fallback profile for Render Free (512 MB, sleeps after 15m idle)
+# + Neon Free Postgres (1 GB, 100 CU-hrs/mo, scales to zero after 5m idle)
+# + Upstash Free Redis (250 MB, 500,000 commands/mo).
+#
+# Command budget math (no keep-alive pings!):
+#   Outbox relay every 60s        -> ~43,200 checks/month (SQL only when idle!)
+#   Stream worker block 30s/30s   -> ~86,400 XREADGROUP calls/month max
+#   Expiry/recovery sweepers      -> Postgres only (zero Redis commands)
+# Keeps Redis usage comfortably under Upstash's 500,000 commands/month cap.
+
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 0
+      idle-timeout: 120000
+  data:
+    redis:
+      url: ${REDIS_URL}
+      timeout: 10s
+
+app:
+  admin:
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD}
+  webhook:
+    secret: ${WEBHOOK_SECRET}
+  outbox:
+    poll-ms: ${OUTBOX_POLL_MS:60000}
+    batch-size: 20
+  worker:
+    poll-ms: ${WORKER_POLL_MS:30000}
+    stream-block-ms: ${WORKER_STREAM_BLOCK_MS:25000}
+    recovery-sweep-ms: ${WORKER_RECOVERY_SWEEP_MS:300000}
+    orphan-min-age-seconds: 120
+  order:
+    expiry-sweep-ms: ${EXPIRY_SWEEP_MS:300000}

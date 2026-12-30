@@ -76,11 +76,13 @@ public class OrderController {
     }
 
     @GetMapping
-    public List<OrderRecord> listOrders(
+    public List<OrderSummaryResponse> listOrders(
             @RequestParam(required = false) OrderStatus status,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-        return orderService.listOrders(status, limit, offset);
+        return orderService.listOrders(status, limit, offset).stream()
+            .map(OrderSummaryResponse::from)
+            .toList();
     }
 
     @GetMapping("/{id}")

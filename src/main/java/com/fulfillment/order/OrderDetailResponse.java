@@ -8,7 +8,7 @@ import java.util.UUID;
 public record OrderDetailResponse(
     UUID id,
     String customerId,
-    String idempotencyKey,
+    String idempotencyKeyMasked,
     OrderStatus status,
     long totalPaise,
     String paymentRef,

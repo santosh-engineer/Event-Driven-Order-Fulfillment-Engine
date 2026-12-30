@@ -14,8 +14,8 @@ import type {
   JobRecord,
   OrderDetailResponse,
   OrderEventLogEntry,
-  OrderRecord,
   OrderStatus,
+  OrderSummary,
 } from './types';
 
 type Tab = 'orders' | 'inventory' | 'dlq' | 'demo';
@@ -31,24 +31,13 @@ const STATUS_FILTERS: Array<OrderStatus | 'ALL'> = [
   'CANCELLED',
 ];
 
-const SESSION_CREDS_KEY = 'fulfillment_admin_creds';
-
-function loadSessionCreds(): AdminCredentials | null {
-  try {
-    const raw = sessionStorage.getItem(SESSION_CREDS_KEY);
-    return raw ? (JSON.parse(raw) as AdminCredentials) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function App() {
   const [activeTab, setActiveTab] = useState<Tab>('orders');
   const [pollMs, setPollMs] = useState<PollInterval>(5000);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [inventory, setInventory] = useState<InventoryItemResponse[]>([]);
   const [deadJobs, setDeadJobs] = useState<JobRecord[]>([]);
   const [carrierFailMode, setCarrierFailMode] = useState<boolean>(false);
@@ -59,9 +48,10 @@ export function App() {
   const [selectedDetail, setSelectedDetail] = useState<OrderDetailResponse | null>(null);
   const [selectedEvents, setSelectedEvents] = useState<OrderEventLogEntry[]>([]);
 
-  const [creds, setCreds] = useState<AdminCredentials | null>(() => loadSessionCreds());
+  // Admin credentials stay strictly in React memory (never persisted to Web Storage).
+  const [creds, setCreds] = useState<AdminCredentials | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authUser, setAuthUser] = useState(creds?.username ?? 'admin');
+  const [authUser, setAuthUser] = useState('');
   const [authPass, setAuthPass] = useState('');
 
   const [notice, setNotice] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -85,7 +75,7 @@ export function App() {
   const refreshData = useCallback(async () => {
     try {
       const [orderList, invList] = await Promise.all([
-        api.listOrders(statusFilter),
+        api.listOrders(),
         api.listInventory(),
       ]);
       setOrders(orderList);
@@ -103,7 +93,9 @@ export function App() {
           setCarrierFailMode(carrier.failMode);
         } catch (err) {
           if (err instanceof ApiError && err.status === 401) {
+            setCreds(null);
             setDeadJobs([]);
+            showNotice('error', 'Invalid admin credentials. Please sign in again.');
           }
         }
       }
@@ -113,7 +105,7 @@ export function App() {
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Backend unreachable');
     }
-  }, [statusFilter, creds]);
+  }, [creds, showNotice]);
 
   const refreshSelectedOrder = useCallback(async (orderId: string | null) => {
     if (!orderId) {
@@ -161,14 +153,18 @@ export function App() {
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return orders;
-    return orders.filter(
-      (o) =>
+    return orders.filter((o) => {
+      if (statusFilter !== 'ALL' && o.status !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         o.id.toLowerCase().includes(q) ||
         o.customerId.toLowerCase().includes(q) ||
-        (o.paymentRef ?? '').toLowerCase().includes(q),
-    );
-  }, [orders, searchQuery]);
+        (o.paymentRefMasked ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [orders, statusFilter, searchQuery]);
 
   const metrics = useMemo(() => {
     const active = orders.filter(
@@ -189,19 +185,19 @@ export function App() {
   function handleSaveCreds(e: React.FormEvent) {
     e.preventDefault();
     const next: AdminCredentials = { username: authUser.trim(), password: authPass };
-    sessionStorage.setItem(SESSION_CREDS_KEY, JSON.stringify(next));
     setCreds(next);
     setAuthPass('');
     setShowAuthModal(false);
-    showNotice('success', `Admin session active for "${next.username}".`);
+    showNotice('info', 'Verifying admin credentials…');
   }
 
   function handleClearCreds() {
-    sessionStorage.removeItem(SESSION_CREDS_KEY);
     setCreds(null);
     setDeadJobs([]);
+    setAuthUser('');
+    setAuthPass('');
     setShowAuthModal(false);
-    showNotice('info', 'Admin credentials cleared from session.');
+    showNotice('info', 'Admin credentials cleared.');
   }
 
   async function handleStartPayment(orderId: string) {
@@ -560,7 +556,7 @@ export function App() {
                       </div>
                       <div className="meta-item">
                         <span className="meta-label">Idempotency Key</span>
-                        <span className="meta-val mono">{selectedDetail.idempotencyKey}</span>
+                        <span className="meta-val mono">{selectedDetail.idempotencyKeyMasked ?? '—'}</span>
                       </div>
                       <div className="meta-item">
                         <span className="meta-label">Reservation Expiry</span>
@@ -766,7 +762,7 @@ export function App() {
             <div className="table-wrap">
               {!creds ? (
                 <div className="empty-state">
-                  <code>GET /api/v1/jobs?status=DEAD</code> requires HTTP Basic Auth.
+                  Admin sign-in is required to view and retry dead-letter jobs.
                 </div>
               ) : deadJobs.length === 0 ? (
                 <div className="empty-state">
@@ -822,7 +818,7 @@ export function App() {
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">Create Test Order</h2>
-                <span className="sync-meta">POST /api/v1/orders</span>
+                <span className="sync-meta">Idempotent Reservation</span>
               </div>
               <form className="card-body form-grid" onSubmit={(e) => void handleCreateOrder(e)}>
                 <div className="field">
@@ -996,8 +992,8 @@ export function App() {
             </div>
             <form className="card-body form-grid" onSubmit={handleSaveCreds}>
               <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                Stored in browser <code>sessionStorage</code> only. Required for <code>/api/v1/jobs/**</code> and{' '}
-                <code>/api/v1/demo/**</code>.
+                Credentials are kept in memory for this tab only and cleared on refresh. Required for dead-letter job
+                retries and demo fault injection.
               </div>
               <div className="field">
                 <label htmlFor="auth-user">Username</label>

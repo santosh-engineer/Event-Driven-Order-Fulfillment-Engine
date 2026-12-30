@@ -292,7 +292,7 @@ public class OrderService {
         return new OrderDetailResponse(
             order.id(),
             order.customerId(),
-            order.idempotencyKey(),
+            OrderSummaryResponse.maskSecret(order.idempotencyKey()),
             order.status(),
             order.totalPaise(),
             order.paymentRef(),

@@ -740,9 +740,10 @@ tbody tr.selected td:first-child {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
-  padding: 4px 6px;
-  overflow-x: auto;
-  white-space: nowrap;
+  padding: 5px 7px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* Inventory Bar */
@@ -882,5 +883,42 @@ tbody tr.selected td:first-child {
   }
   .inspector {
     position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-inner {
+    height: auto;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .topbar-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .nav-inner {
+    padding: 0 14px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tabs {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tab-btn {
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .sync-meta {
+    padding-bottom: 8px;
+  }
+  .main {
+    padding: 12px 14px 24px;
+  }
+  .meta-grid {
+    grid-template-columns: 1fr;
   }
 }

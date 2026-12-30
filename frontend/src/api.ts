@@ -4,8 +4,8 @@ import type {
   JobRecord,
   OrderDetailResponse,
   OrderEventLogEntry,
-  OrderRecord,
   OrderStatus,
+  OrderSummary,
   ProblemDetail,
 } from './types';
 
@@ -60,9 +60,8 @@ function safeJson(text: string): unknown {
 }
 
 export const api = {
-  listOrders(status?: OrderStatus | 'ALL'): Promise<OrderRecord[]> {
-    const qs = status && status !== 'ALL' ? `?status=${status}&limit=100` : '?limit=100';
-    return request<OrderRecord[]>(`/api/v1/orders${qs}`);
+  listOrders(): Promise<OrderSummary[]> {
+    return request<OrderSummary[]>('/api/v1/orders?limit=100');
   },
 
   getOrder(id: string): Promise<OrderDetailResponse> {
@@ -93,7 +92,7 @@ export const api = {
     return request(`/api/v1/orders/${orderId}/payment`, { method: 'POST' });
   },
 
-  cancelOrder(orderId: string): Promise<OrderRecord> {
+  cancelOrder(orderId: string): Promise<{ id: string; status: OrderStatus }> {
     return request(`/api/v1/orders/${orderId}/cancel`, { method: 'POST' });
   },
 

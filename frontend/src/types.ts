@@ -10,13 +10,12 @@ export type OrderStatus =
 export type JobStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'DEAD';
 export type JobType = 'CREATE_SHIPPING_LABEL' | 'SEND_NOTIFICATION' | 'REFUND_PAYMENT';
 
-export interface OrderRecord {
+export interface OrderSummary {
   id: string;
   customerId: string;
-  idempotencyKey: string;
   status: OrderStatus;
   totalPaise: number;
-  paymentRef: string | null;
+  paymentRefMasked: string | null;
   failureReason: string | null;
   expiresAt: string | null;
   createdAt: string;
@@ -46,7 +45,17 @@ export interface ShipmentSummary {
   createdAt: string;
 }
 
-export interface OrderDetailResponse extends OrderRecord {
+export interface OrderDetailResponse {
+  id: string;
+  customerId: string;
+  idempotencyKeyMasked: string | null;
+  status: OrderStatus;
+  totalPaise: number;
+  paymentRef: string | null;
+  failureReason: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
   items: OrderItemRecord[];
   reservations: OrderReservationRecord[];
   shipment: ShipmentSummary | null;

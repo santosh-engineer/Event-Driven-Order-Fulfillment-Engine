@@ -24,7 +24,8 @@ spring:
   data:
     redis:
       url: ${REDIS_URL}
-      timeout: 10s
+      # Must stay strictly greater than app.worker.stream-block-ms
+      timeout: 35s
 
 app:
   admin:
@@ -37,7 +38,7 @@ app:
     batch-size: 20
   worker:
     poll-ms: ${WORKER_POLL_MS:30000}
-    stream-block-ms: ${WORKER_STREAM_BLOCK_MS:25000}
+    stream-block-ms: ${WORKER_STREAM_BLOCK_MS:10000}
     recovery-sweep-ms: ${WORKER_RECOVERY_SWEEP_MS:300000}
     orphan-min-age-seconds: 120
   order:

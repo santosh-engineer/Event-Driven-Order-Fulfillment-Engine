@@ -81,7 +81,7 @@ public class JobWorker {
             return processed;
         } catch (RuntimeException ex) {
             groupInitialized = false;
-            log.warn("Redis stream worker poll error (will retry): {}", ex.getMessage());
+            log.warn("Redis stream worker poll error (will retry): {}", rootCauseMessage(ex));
             return 0;
         }
     }
@@ -102,11 +102,31 @@ public class JobWorker {
             });
             groupInitialized = true;
         } catch (RuntimeException ex) {
-            if (ex.getMessage() != null && ex.getMessage().contains("BUSYGROUP")) {
+            if (hasMessageInCauseChain(ex, "BUSYGROUP")) {
                 groupInitialized = true;
             } else {
                 throw ex;
             }
         }
+    }
+
+    private static boolean hasMessageInCauseChain(Throwable ex, String needle) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current.getMessage() != null && current.getMessage().contains(needle)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static String rootCauseMessage(Throwable ex) {
+        Throwable current = ex;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        String msg = current.getMessage();
+        return (msg != null && !msg.isBlank()) ? current.getClass().getSimpleName() + ": " + msg : ex.getMessage();
     }
 }

@@ -65,7 +65,12 @@ public class OutboxRelay {
             return published != null ? published : 0;
         } catch (RuntimeException ex) {
             // Redis unavailable: transaction rolls back so published_at stays NULL and relay retries later.
-            log.warn("Outbox relay publish failed (will retry): {}", ex.getMessage());
+            Throwable root = ex;
+            while (root.getCause() != null) {
+                root = root.getCause();
+            }
+            log.warn("Outbox relay publish failed (will retry): {}: {}",
+                root.getClass().getSimpleName(), root.getMessage());
             return 0;
         }
     }

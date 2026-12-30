@@ -8,9 +8,15 @@
 #   Expiry/recovery sweepers      -> Postgres only (zero Redis commands)
 # Keeps Redis usage comfortably under Upstash's 500,000 commands/month cap.
 
+server:
+  # Render injects PORT (typically 10000)
+  port: ${PORT:${SERVER_PORT:8080}}
+
 spring:
   datasource:
-    url: ${DATABASE_URL}
+    url: ${SPRING_DATASOURCE_URL:${DATABASE_URL}}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
       maximum-pool-size: 5
       minimum-idle: 0

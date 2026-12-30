@@ -61,11 +61,29 @@ Use this only if Oracle A1 capacity is unavailable in your region.
 | **Neon Free Postgres** | 1 GB storage, 100 CU-hrs/mo, 5 GB egress | Scales to zero after 5 min idle (does **not** expire after 30 days, unlike Render Postgres). |
 | **Upstash Free Redis** | 250 MB data, **500,000 cmds/mo**, 10 GB BW | Single free DB. |
 
-### Configuration
-1. Create a Neon Postgres project and copy its JDBC URL (`DATABASE_URL`).
-2. Create an Upstash Redis database and copy its TLS URL (`REDIS_URL`, `rediss://...`).
-3. Create a Render Free Web Service connected to this GitHub repo (uses the root `Dockerfile`, which already embeds the built React frontend!).
-4. Set environment variables on Render:
-   - `SPRING_PROFILES_ACTIVE=free-tier`
-   - `DATABASE_URL`, `REDIS_URL`, `ADMIN_PASSWORD`, `WEBHOOK_SECRET`
-5. Note: `application-free-tier.yml` tunes `OUTBOX_POLL_MS=60000`, `WORKER_POLL_MS=30000`, and `WORKER_STREAM_BLOCK_MS=25000` so Redis usage stays well under Upstash's **500,000 commands/month** limit. In the dashboard top bar, switch polling to **15s** or **Manual**.
+### Configuration (No Credit Card Required)
+1. **Neon Postgres** (free signup, no card):
+   - Create a project and database (e.g., `fulfillment`).
+   - Copy the connection string details into Spring JDBC format (Spring Boot JDBC expects `jdbc:postgresql://`, not `postgresql://`):
+     - `SPRING_DATASOURCE_URL=jdbc:postgresql://<ep-host>/fulfillment?sslmode=require`
+     - `SPRING_DATASOURCE_USERNAME=<neon-user>`
+     - `SPRING_DATASOURCE_PASSWORD=<neon-password>`
+2. **Upstash Redis** (free signup, no card):
+   - Create 1 regional free database (pick the region closest to your Render region).
+   - Copy the TLS connection URL (`rediss://default:<password>@<host>:6379`) as `REDIS_URL`.
+3. **Render Free Web Service** (free signup, no card):
+   - Click **New → Web Service**, connect `santosh-engineer/Event-Driven-Order-Fulfillment-Engine`, select **Docker** (uses root `Dockerfile`, which already builds & embeds the React dashboard!).
+   - Choose the **Free** instance type (512 MB RAM, 0.1 CPU).
+   - Set **Health Check Path** to `/actuator/health`.
+   - Set these environment variables:
+     - `SPRING_PROFILES_ACTIVE=free-tier`
+     - `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` (from step 1)
+     - `REDIS_URL` (from step 2)
+     - `ADMIN_USERNAME=admin`
+     - `ADMIN_PASSWORD=<strong-random-password>`
+     - `WEBHOOK_SECRET=<strong-random-hex-secret>`
+     - `JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError` *(fits cleanly inside Render's 512 MB RAM limit)*
+4. **Polling & command budget:**
+   - `application-free-tier.yml` binds `${PORT}` automatically for Render and sets `OUTBOX_POLL_MS=60000`, `WORKER_POLL_MS=30000`, and `WORKER_STREAM_BLOCK_MS=25000` so Redis usage stays well under Upstash's **500,000 commands/month** limit.
+   - Do **not** configure keep-alive pings. Expect a ~50s cold start after 15 minutes of inactivity.
+   - In the dashboard top bar, switch polling to **15s** or **Manual**.

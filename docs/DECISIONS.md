@@ -43,3 +43,29 @@ Every significant design decision, the alternative considered, and why we chose 
 - **Choice:** Pin `spring-boot-starter-parent:4.2.1` with modular starters (`webmvc`, `jdbc`, `flyway`, `data-redis`, `security`, `validation`, `actuator`) and commit official `only-script` Maven Wrapper (`3.3.4`) pointing to Apache Maven `3.9.9`.
 - **Alternative:** Spring Boot 3.x or requiring globally preinstalled Maven.
 - **Why:** Uses current Spring Boot 4.x / Jackson 3 / Testcontainers 2.0.5 baseline verified against Maven Central BOM (`flyway 12.11.0`, `testcontainers 2.0.5`, `postgresql 42.7.15`). Wrapper ensures identical Maven builds locally, in Codespaces, and in GitHub Actions.
+
+## ADR-009: Out-of-Stock Orders Commit as `FAILED` Without Throwing Inside Transaction
+- **Choice:** `OrderService.createOrder` validates all lines before mutating inventory, inserts the order as `FAILED` + event logs, commits cleanly, and returns a result record mapped to HTTP `409 ProblemDetail` by the controller.
+- **Alternative:** Throwing a runtime exception inside `@Transactional`.
+- **Why:** Throwing inside `@Transactional` rolls back the `FAILED` order and its audit trail. Returning a sealed outcome commits the rejection cleanly while guaranteeing zero stock was reserved.
+
+## ADR-010: Global Lock Order & Post-Lock `order_items` Insert
+- **Choice:** Lock `inventory` rows in ascending SKU order *before* inserting `order_items` during order creation; lock `orders` *before* sorted `inventory` rows for cancel, expiry, payment failure, and fulfillment.
+- **Alternative:** Inserting `order_items` first or locking SKUs in caller-supplied order.
+- **Why:** Inserting `order_items` first acquires a foreign-key `FOR KEY SHARE` lock that can deadlock when another transaction upgrades to `FOR UPDATE`. Opposite SKU ordering (`[A,B]` vs `[B,A]`) creates classic circular waits.
+
+## ADR-011: In-Memory Token Bucket Rate Limiter on `POST /orders`
+- **Choice:** Per-client token bucket in JVM memory (`app.rate-limit.orders-per-minute`).
+- **Alternative:** Redis-backed sliding-window rate limiter.
+- **Why:** Zero extra infrastructure and zero Redis commands consumed (important to stay under Upstash's 500k commands/month free tier). Trade-off: per-instance rather than globally coordinated.
+
+## ADR-012: Attempt-Fenced Worker Commits & External Calls Outside Transactions
+- **Choice:** Claim jobs via conditional `UPDATE` (`status = 'PENDING' AND next_run_at <= NOW()`), call the fake carrier outside any DB transaction with a timeout strictly shorter than `lease_until`, and guard result writes with `AND attempts = :claimedAttempt`.
+- **Alternative:** Holding a DB transaction open while calling the carrier, or blind `UPDATE jobs SET status = 'SUCCEEDED' WHERE id = ?`.
+- **Why:** Holding DB connections across slow network calls exhausts Hikari pools; attempt fencing prevents a slow zombie worker from overwriting results after lease recovery reassigned the job.
+
+## ADR-013: Stitch Design System with Zero UI Component Library
+- **Choice:** Designed the Operations Console (`DESIGN.md` + 4 desktop screens) in Stitch (`projects/6798504767863943196`) and implemented React 19 + Vite + TypeScript directly against those CSS tokens with zero external UI component library.
+- **Alternative:** Heavy component kits (MUI, Ant Design) or generic AI gradients.
+- **Why:** Keeps the bundle tiny, crisp, and readable — Stripe/Linear-style operational clarity with hairline borders, `Inter` + `JetBrains Mono` (`tabular-nums`), and exact semantic status tokens.
+

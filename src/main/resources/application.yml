@@ -40,3 +40,6 @@ app:
   order:
     reservation-ttl-minutes: ${RESERVATION_TTL_MINUTES:15}
     lock-timeout-ms: ${LOCK_TIMEOUT_MS:2000}
+    reservation-strategy: ${RESERVATION_STRATEGY:pessimistic}
+  rate-limit:
+    orders-per-minute: ${ORDERS_RATE_LIMIT_PER_MINUTE:120}

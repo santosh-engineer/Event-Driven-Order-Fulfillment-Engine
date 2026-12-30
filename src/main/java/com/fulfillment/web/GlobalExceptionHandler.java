@@ -4,6 +4,8 @@ import com.fulfillment.domain.ConflictException;
 import com.fulfillment.domain.InvalidStateTransitionException;
 import com.fulfillment.domain.LockTimeoutException;
 import com.fulfillment.domain.ResourceNotFoundException;
+import com.fulfillment.domain.TooManyRequestsException;
+import com.fulfillment.domain.UnprocessableEntityException;
 import java.net.URI;
 import java.sql.SQLException;
 import org.slf4j.Logger;
@@ -59,6 +61,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             "An unexpected database error occurred.",
             "internal-error"
         );
+    }
+
+    @ExceptionHandler(UnprocessableEntityException.class)
+    public ProblemDetail handleUnprocessable(UnprocessableEntityException ex) {
+        return problem(HttpStatus.valueOf(422), "Unprocessable request", ex.getMessage(), ex.getCode());
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ProblemDetail handleRateLimit(TooManyRequestsException ex) {
+        return problem(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded", ex.getMessage(), "rate-limit-exceeded");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

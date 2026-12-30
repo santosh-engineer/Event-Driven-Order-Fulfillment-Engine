@@ -27,3 +27,5 @@ backups/
 *.iml
 .DS_Store
 Thumbs.db
+.neon
+node_modules/

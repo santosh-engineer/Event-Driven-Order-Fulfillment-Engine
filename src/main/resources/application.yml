@@ -43,3 +43,20 @@ app:
     reservation-strategy: ${RESERVATION_STRATEGY:pessimistic}
   rate-limit:
     orders-per-minute: ${ORDERS_RATE_LIMIT_PER_MINUTE:120}
+  redis:
+    stream-key: ${REDIS_STREAM_KEY:fulfillment:jobs}
+    consumer-group: ${REDIS_CONSUMER_GROUP:fulfillment-workers}
+    consumer-name: ${REDIS_CONSUMER_NAME:worker-1}
+  outbox:
+    poll-ms: ${OUTBOX_POLL_MS:1000}
+    batch-size: ${OUTBOX_BATCH_SIZE:25}
+  worker:
+    poll-ms: ${WORKER_POLL_MS:500}
+    stream-block-ms: ${WORKER_STREAM_BLOCK_MS:1000}
+    batch-size: ${WORKER_BATCH_SIZE:10}
+    max-attempts: ${WORKER_MAX_ATTEMPTS:5}
+    lease-seconds: ${WORKER_LEASE_SECONDS:30}
+    call-timeout-seconds: ${WORKER_CALL_TIMEOUT_SECONDS:10}
+    recovery-sweep-ms: ${WORKER_RECOVERY_SWEEP_MS:15000}
+    recovery-batch-size: ${WORKER_RECOVERY_BATCH_SIZE:25}
+    orphan-min-age-seconds: ${WORKER_ORPHAN_MIN_AGE_SECONDS:30}

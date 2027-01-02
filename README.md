@@ -1,5 +1,10 @@
 # Event-Driven Order Fulfillment Engine
 
+[![CI](https://github.com/santosh-engineer/Event-Driven-Order-Fulfillment-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/santosh-engineer/Event-Driven-Order-Fulfillment-Engine/actions/workflows/ci.yml)
+
+**Live Demo:** https://event-driven-order-fulfillment-engine.onrender.com  
+*(Hosted on zero-cost Render Free + Neon Free Postgres + Upstash Free Redis — may take ~50s to wake up after 15 minutes of inactivity. Switch dashboard polling to **15s** or **Manual** when idle.)*
+
 A backend fulfillment pipeline (not an e-commerce storefront) built to demonstrate production concurrency, idempotency, transactional outbox delivery, retry/dead-letter handling, and zero-cost unattended deployment.
 
 ## Architecture

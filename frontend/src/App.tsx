@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from './api';
 import {
+  formatDateTimeUtc,
   formatExpiryCountdown,
   formatInr,
   formatRelative,
@@ -36,6 +37,10 @@ export function App() {
   const [pollMs, setPollMs] = useState<PollInterval>(5000);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isColdStarting, setIsColdStarting] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(() =>
+    typeof document !== 'undefined' ? !document.hidden : true,
+  );
 
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [inventory, setInventory] = useState<InventoryItemResponse[]>([]);
@@ -47,6 +52,9 @@ export function App() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<OrderDetailResponse | null>(null);
   const [selectedEvents, setSelectedEvents] = useState<OrderEventLogEntry[]>([]);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Admin credentials stay strictly in React memory (never persisted to Web Storage).
   const [creds, setCreds] = useState<AdminCredentials | null>(null);
@@ -67,21 +75,53 @@ export function App() {
   const [restockQty, setRestockQty] = useState(10);
 
   const timerRef = useRef<number | null>(null);
+  const coldStartTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
+  const inspectorReqIdRef = useRef(0);
+  const selectedOrderIdRef = useRef<string | null>(null);
+  const loadedOrderIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    selectedOrderIdRef.current = selectedOrderId;
+  }, [selectedOrderId]);
 
   const showNotice = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
     setNotice({ kind, text });
   }, []);
 
   const refreshData = useCallback(async () => {
+    // Show calm cold-start indicator if initial wake-up takes > 3s.
+    if (!hasLoadedOnceRef.current && coldStartTimerRef.current === null) {
+      coldStartTimerRef.current = window.setTimeout(() => {
+        if (!hasLoadedOnceRef.current) {
+          setIsColdStarting(true);
+        }
+      }, 3000);
+    }
+
     try {
       const [orderList, invList] = await Promise.all([
         api.listOrders(),
         api.listInventory(),
       ]);
+      hasLoadedOnceRef.current = true;
+      if (coldStartTimerRef.current !== null) {
+        window.clearTimeout(coldStartTimerRef.current);
+        coldStartTimerRef.current = null;
+      }
+      setIsColdStarting(false);
       setOrders(orderList);
       setInventory(invList);
       setNewSku((prev) => prev || invList[0]?.sku || '');
       setRestockSku((prev) => prev || invList[0]?.sku || '');
+      // Auto-select the first order on initial load so the Inspector isn't empty.
+      setSelectedOrderId((prev) => {
+        if (prev && orderList.some((o) => o.id === prev)) {
+          return prev;
+        }
+        return orderList[0]?.id ?? null;
+      });
 
       if (creds) {
         try {
@@ -103,25 +143,69 @@ export function App() {
       setSyncError(null);
       setLastSync(new Date().toISOString());
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Backend unreachable');
+      if (coldStartTimerRef.current !== null) {
+        window.clearTimeout(coldStartTimerRef.current);
+        coldStartTimerRef.current = null;
+      }
+      const isColdWakeError =
+        !hasLoadedOnceRef.current ||
+        !(err instanceof ApiError) ||
+        err.status === 502 ||
+        err.status === 503 ||
+        err.status === 504;
+      if (isColdWakeError) {
+        setIsColdStarting(true);
+        setSyncError(null);
+      } else {
+        setIsColdStarting(false);
+        setSyncError(err instanceof Error ? err.message : 'Backend unreachable');
+      }
     }
   }, [creds, showNotice]);
 
   const refreshSelectedOrder = useCallback(async (orderId: string | null) => {
+    const reqId = ++inspectorReqIdRef.current;
     if (!orderId) {
+      loadedOrderIdRef.current = null;
       setSelectedDetail(null);
       setSelectedEvents([]);
+      setInspectorLoading(false);
+      setInspectorError(null);
       return;
     }
+
+    const isSwitchingOrder = loadedOrderIdRef.current !== orderId;
+    if (isSwitchingOrder) {
+      setSelectedDetail(null);
+      setSelectedEvents([]);
+      setInspectorLoading(true);
+      setInspectorError(null);
+    }
+
     try {
       const [detail, events] = await Promise.all([
         api.getOrder(orderId),
         api.getOrderEvents(orderId),
       ]);
+      // Ignore stale responses if the user selected another order while in flight.
+      if (reqId !== inspectorReqIdRef.current || selectedOrderIdRef.current !== orderId) {
+        return;
+      }
+      loadedOrderIdRef.current = orderId;
       setSelectedDetail(detail);
       setSelectedEvents(events);
-    } catch {
-      // Keep last state visible if transient failure happens during poll
+      setInspectorError(null);
+    } catch (err) {
+      if (reqId !== inspectorReqIdRef.current || selectedOrderIdRef.current !== orderId) {
+        return;
+      }
+      if (isSwitchingOrder) {
+        setInspectorError(err instanceof Error ? err.message : 'Failed to load order details');
+      }
+    } finally {
+      if (reqId === inspectorReqIdRef.current) {
+        setInspectorLoading(false);
+      }
     }
   }, []);
 
@@ -134,22 +218,75 @@ export function App() {
   }, [selectedOrderId, refreshSelectedOrder]);
 
   useEffect(() => {
+    function handleVisibilityChange() {
+      const visible = !document.hidden;
+      setIsTabVisible(visible);
+      if (visible) {
+        void refreshData();
+        if (selectedOrderIdRef.current) {
+          void refreshSelectedOrder(selectedOrderIdRef.current);
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshData, refreshSelectedOrder]);
+
+  useEffect(() => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    if (pollMs > 0) {
+    if (pollMs > 0 && isTabVisible) {
       timerRef.current = window.setInterval(() => {
         void refreshData();
-        if (selectedOrderId) {
-          void refreshSelectedOrder(selectedOrderId);
+        if (selectedOrderIdRef.current) {
+          void refreshSelectedOrder(selectedOrderIdRef.current);
         }
       }, pollMs);
     }
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
-  }, [pollMs, refreshData, refreshSelectedOrder, selectedOrderId]);
+  }, [pollMs, isTabVisible, refreshData, refreshSelectedOrder]);
+
+  useEffect(() => {
+    return () => {
+      if (coldStartTimerRef.current !== null) window.clearTimeout(coldStartTimerRef.current);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<OrderStatus | 'ALL', number> = {
+      ALL: orders.length,
+      CREATED: 0,
+      STOCK_RESERVED: 0,
+      PAYMENT_PENDING: 0,
+      PAID: 0,
+      SHIPPED: 0,
+      FAILED: 0,
+      CANCELLED: 0,
+    };
+    for (const o of orders) {
+      counts[o.status] += 1;
+    }
+    return counts;
+  }, [orders]);
+
+  async function handleCopyId(id: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      showNotice('info', `Order ID: ${id}`);
+    }
+  }
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -339,8 +476,20 @@ export function App() {
 
           <div className="topbar-controls">
             <span className="live-indicator">
-              <span className={`live-dot ${syncError ? 'error' : pollMs > 0 ? 'active' : ''}`} />
-              {syncError ? 'Offline' : pollMs > 0 ? `Live · ${pollMs / 1000}s` : 'Manual'}
+              <span
+                className={`live-dot ${
+                  syncError ? 'error' : isColdStarting ? '' : pollMs > 0 && isTabVisible ? 'active' : ''
+                }`}
+              />
+              {syncError
+                ? 'Offline'
+                : isColdStarting
+                  ? 'Waking…'
+                  : pollMs === 0
+                    ? 'Manual'
+                    : !isTabVisible
+                      ? 'Paused'
+                      : `Live · ${pollMs / 1000}s`}
             </span>
 
             <select
@@ -405,7 +554,16 @@ export function App() {
       </nav>
 
       <main className="main">
-        {syncError && (
+        {isColdStarting && (
+          <div className="banner info">
+            <span>Connecting to backend (free-tier cold start may take ~60s)…</span>
+            <button className="btn btn-sm" onClick={() => void refreshData()}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {syncError && !isColdStarting && (
           <div className="banner error">
             <span>Unable to reach backend API: {syncError}</span>
             <button className="btn btn-sm" onClick={() => void refreshData()}>
@@ -425,28 +583,73 @@ export function App() {
 
         {/* Compact 4-Metric KPI Strip */}
         <section className="kpi-strip" aria-label="Summary metrics">
-          <div className="kpi-card">
-            <span className="kpi-label">Active Orders</span>
+          <div className="kpi-card kpi-active">
+            <span className="kpi-label">
+              <span className="kpi-label-left">
+                <span className="kpi-dot dot-active" aria-hidden="true" />
+                Active Orders
+              </span>
+            </span>
             <span className="kpi-value">{metrics.active}</span>
             <span className="kpi-sub">CREATED / RESERVED / PAYMENT_PENDING</span>
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Reserved Units</span>
+          <div className="kpi-card kpi-reserved">
+            <span className="kpi-label">
+              <span className="kpi-label-left">
+                <span className="kpi-dot dot-reserved" aria-hidden="true" />
+                Reserved Units
+              </span>
+            </span>
             <span className="kpi-value">{metrics.reservedUnits}</span>
             <span className="kpi-sub">Held across {inventory.length} SKUs</span>
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Shipped</span>
+          <div className="kpi-card kpi-shipped">
+            <span className="kpi-label">
+              <span className="kpi-label-left">
+                <span className="kpi-dot dot-shipped" aria-hidden="true" />
+                Shipped
+              </span>
+            </span>
             <span className="kpi-value">{metrics.shipped}</span>
             <span className="kpi-sub">Completed label + stock consumed</span>
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Dead Jobs (DLQ)</span>
-            <span className={`kpi-value ${metrics.dead > 0 ? 'danger' : ''}`}>
-              {creds ? metrics.dead : '—'}
-            </span>
-            <span className="kpi-sub">{creds ? 'Exhausted 5 retries' : 'Admin auth required'}</span>
-          </div>
+          {creds ? (
+            <div className={`kpi-card ${metrics.dead > 0 ? 'kpi-dlq-alert' : 'kpi-dlq'}`}>
+              <span className="kpi-label">
+                <span className="kpi-label-left">
+                  <span
+                    className={`kpi-dot ${metrics.dead > 0 ? 'dot-dlq-alert' : 'dot-dlq'}`}
+                    aria-hidden="true"
+                  />
+                  Dead Jobs (DLQ)
+                </span>
+              </span>
+              <span className={`kpi-value ${metrics.dead > 0 ? 'danger' : ''}`}>{metrics.dead}</span>
+              <span className="kpi-sub">Exhausted 5 retries</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="kpi-card kpi-dlq kpi-clickable"
+              onClick={() => setShowAuthModal(true)}
+              aria-label="Sign in with Admin Basic Auth to view Dead Jobs"
+            >
+              <span className="kpi-label">
+                <span className="kpi-label-left">
+                  <span className="kpi-dot dot-dlq" aria-hidden="true" />
+                  Dead Jobs (DLQ)
+                </span>
+                <span className="kpi-lock" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                    <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+                    <path d="M5.25 7V5a2.75 2.75 0 115.5 0v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </span>
+              </span>
+              <span className="kpi-value">—</span>
+              <span className="kpi-sub">Admin auth required · Click to sign in</span>
+            </button>
+          )}
         </section>
 
         {/* TAB 1: ORDERS & LIVE EVENT TIMELINE */}
@@ -468,7 +671,7 @@ export function App() {
                       className={`chip ${statusFilter === st ? 'active' : ''}`}
                       onClick={() => setStatusFilter(st)}
                     >
-                      {st === 'ALL' ? 'All' : st}
+                      {st === 'ALL' ? 'All' : st} ({statusCounts[st]})
                     </button>
                   ))}
                 </div>
@@ -504,14 +707,41 @@ export function App() {
                           className={`clickable ${selectedOrderId === order.id ? 'selected' : ''}`}
                           onClick={() => setSelectedOrderId(order.id)}
                         >
-                          <td className="mono">{shortId(order.id)}</td>
+                          <td className="mono">
+                            <span className="id-cell">
+                              <span title={order.id}>{shortId(order.id)}</span>
+                              <button
+                                type="button"
+                                className={`copy-btn ${copiedId === order.id ? 'copied' : ''}`}
+                                title="Copy full Order ID"
+                                aria-label={`Copy order ID ${order.id}`}
+                                onClick={(e) => void handleCopyId(order.id, e)}
+                              >
+                                {copiedId === order.id ? (
+                                  'Copied!'
+                                ) : (
+                                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                    <rect x="5" y="5" width="8.5" height="8.5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+                                    <path d="M10.5 5V3.7A1.2 1.2 0 009.3 2.5H3.7a1.2 1.2 0 00-1.2 1.2v5.6a1.2 1.2 0 001.2 1.2H5" stroke="currentColor" strokeWidth="1.4" />
+                                  </svg>
+                                )}
+                              </button>
+                            </span>
+                          </td>
                           <td>{order.customerId}</td>
                           <td>
                             <span className={`status-badge status-${order.status}`}>{order.status}</span>
                           </td>
                           <td className="num mono">{formatInr(order.totalPaise)}</td>
-                          <td className="mono" style={{ color: 'var(--ink-secondary)' }}>
-                            {formatRelative(order.updatedAt)}
+                          <td
+                            className="mono"
+                            style={{ color: 'var(--ink-secondary)' }}
+                            title={formatDateTimeUtc(order.updatedAt)}
+                          >
+                            <div className="updated-stack">
+                              <span>{formatRelative(order.updatedAt)}</span>
+                              <span className="updated-sub">{formatTime(order.updatedAt)} UTC</span>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -533,14 +763,44 @@ export function App() {
               </div>
 
               <div className="card-body">
-                {!selectedDetail ? (
+                {inspectorLoading && !selectedDetail ? (
+                  <div className="empty-state">Loading order details…</div>
+                ) : inspectorError && !selectedDetail ? (
+                  <div className="banner error">
+                    <span>{inspectorError}</span>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => void refreshSelectedOrder(selectedOrderId)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : !selectedDetail ? (
                   <div className="empty-state">Select an order row to inspect state and timeline.</div>
                 ) : (
                   <>
                     <div className="meta-grid">
                       <div className="meta-item">
                         <span className="meta-label">Order ID</span>
-                        <span className="meta-val mono">{selectedDetail.id}</span>
+                        <span className="meta-val mono id-cell">
+                          <span>{selectedDetail.id}</span>
+                          <button
+                            type="button"
+                            className={`copy-btn ${copiedId === selectedDetail.id ? 'copied' : ''}`}
+                            title="Copy full Order ID"
+                            aria-label={`Copy order ID ${selectedDetail.id}`}
+                            onClick={(e) => void handleCopyId(selectedDetail.id, e)}
+                          >
+                            {copiedId === selectedDetail.id ? (
+                              'Copied!'
+                            ) : (
+                              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                <rect x="5" y="5" width="8.5" height="8.5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+                                <path d="M10.5 5V3.7A1.2 1.2 0 009.3 2.5H3.7a1.2 1.2 0 00-1.2 1.2v5.6a1.2 1.2 0 001.2 1.2H5" stroke="currentColor" strokeWidth="1.4" />
+                              </svg>
+                            )}
+                          </button>
+                        </span>
                       </div>
                       <div className="meta-item">
                         <span className="meta-label">Customer</span>
@@ -619,9 +879,12 @@ export function App() {
                       <div className="shipment-box">
                         <strong>Shipment Created ({selectedDetail.shipment.carrier})</strong>
                         <span className="mono">{selectedDetail.shipment.trackingNumber}</span>
-                        <span className="mono" style={{ fontSize: 11 }}>
-                          {selectedDetail.shipment.labelUrl}
-                        </span>
+                        <div className="label-pill-row">
+                          <span className="sim-tag">Simulated Label</span>
+                          <span className="label-pill" title="Generated by internal fake carrier">
+                            {selectedDetail.shipment.labelUrl}
+                          </span>
+                        </div>
                       </div>
                     )}
 

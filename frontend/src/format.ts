@@ -17,12 +17,20 @@ export function formatTime(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().replace('T', ' ').slice(11, 23);
+  return d.toISOString().slice(11, 19);
+}
+
+export function formatDateTimeUtc(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
 export function formatRelative(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
   const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
   if (diffSec < 5) return 'just now';
   if (diffSec < 60) return `${diffSec}s ago`;
